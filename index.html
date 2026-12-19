@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>徐州地图</title><meta name="theme-color" content="#ffdf79">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="徐州地图">
+<link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;color:#54351b;background:#fff5c8;font:15px/1.6 system-ui,sans-serif}main{width:min(89vw,370px);padding:30px 22px;text-align:center;border:2px solid #794a25;border-radius:6px;box-shadow:0 5px #ca974c;background:#fffdf2}img{width:82px;border-radius:18px}h1{font-size:22px;margin:10px 0}p{color:#845638}button,input{font:inherit;display:block;width:100%;padding:11px;border:1px solid #a57539;border-radius:5px;color:inherit}button{margin-top:12px;font-weight:bold;background:#ffdc68;cursor:pointer}progress{accent-color:#bc682a;width:100%}small{color:#856646}</style></head>
+<body><main><img src="./icon-180.png" alt=""><h1>徐州地图</h1>
+<p id="msg" role="status">请粘贴专属链接或解锁码</p>
+<progress hidden></progress><form><input type="password" required autocomplete="off" placeholder="专属链接或解锁码" aria-label="专属链接或解锁码"><button>打开地图</button></form>
+<p><small>首次打开请保持联网，约需下载 45 MB。</small></p></main>
+<script>
+const input=document.querySelector('input'),form=document.querySelector('form'),bar=document.querySelector('progress'),msg=document.querySelector('#msg');
+const reg=navigator.serviceWorker?.register('./sw.js').catch(()=>null);
+let entry=location.hash.slice(1);
+if(entry)history.replaceState(null,'',location.pathname);
+try{entry=entry||localStorage.getItem('xz-mobile-12')}catch{}
+async function openMap(raw){
+ const code=raw.trim().split('#').pop().trim();
+ if(!/^[a-zA-Z0-9_-]{24}$/.test(code)){msg.textContent='请检查专属链接或解锁码';return}
+ form.hidden=true;bar.hidden=false;bar.value=0;msg.textContent='正在准备地图…';
+ try{
+  const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code)),'AES-GCM',false,['decrypt']);
+  const cache=await caches.open('xz-data-v1');
+  const listing=await (await cache.match('./data.json')||await fetch('./data.json')).json();
+  const pieces=[],tasks=listing.files.entries();bar.max=listing.files.length;
+  async function load(){for(const [i,path] of tasks){
+   const saved=await cache.match(path);let resp=saved||await fetch(path);
+   if(!resp.ok)throw Error('network');
+   pieces[i]=await resp.arrayBuffer();
+   bar.value++;msg.textContent='正在打开地图 · '+Math.round(bar.value*100/bar.max)+'%';
+  }}
+  await Promise.all([load(),load(),load()]);
+  const buf=new Uint8Array(await new Blob(pieces).arrayBuffer());
+  let payload;try{payload=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12)},key,buf.subarray(12))}
+  catch{throw Error('key')}
+  msg.textContent='正在载入照片…';
+  try{
+   for(let i=0;i<pieces.length;i++){const path=listing.files[i];if(!await cache.match(path))await cache.put(path,new Response(pieces[i]))}
+   await cache.put('./data.json',new Response(JSON.stringify(listing)));
+  }catch{}
+  pieces.length=0;
+  const html=await new Response(new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  try{localStorage.setItem('xz-mobile-12',code)}catch{}
+  await reg;
+  document.open();document.write(html);document.close();
+ }catch(err){
+  bar.hidden=true;form.hidden=false;
+  msg.textContent=err.message==='key'?'解锁失败，请核对专属链接或解锁码。':'加载失败，请联网并使用新版 Safari 重试。';
+ }
+}
+form.onsubmit=e=>{e.preventDefault();openMap(input.value)};
+addEventListener('hashchange',()=>{if(location.hash&&document.querySelector('#msg')){const k=location.hash.slice(1);history.replaceState(null,'',location.pathname);openMap(k)}});
+if(entry)openMap(entry);
+</script></body></html>
