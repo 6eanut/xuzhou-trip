@@ -8,7 +8,7 @@
 <body><main><img src="./icon-180.png" alt=""><h1>徐州地图</h1>
 <p id="msg" role="status">请粘贴专属链接或解锁码</p>
 <progress hidden></progress><form><input type="password" required autocomplete="off" placeholder="专属链接或解锁码" aria-label="专属链接或解锁码"><button>打开地图</button></form>
-<p><small>首次打开请保持联网，约需下载 45 MB。</small></p></main>
+<p><small>首次打开请保持联网，约需下载 43 MB。</small></p></main>
 <script>
 const input=document.querySelector('input'),form=document.querySelector('form'),bar=document.querySelector('progress'),msg=document.querySelector('#msg');
 const reg=navigator.serviceWorker?.register('./sw.js').catch(()=>null);
@@ -22,7 +22,11 @@ async function openMap(raw){
  try{
   const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code)),'AES-GCM',false,['decrypt']);
   const cache=await caches.open('xz-data-v1');
-  const listing=await (await cache.match('./data.json')||await fetch('./data.json')).json();
+  const latest={"id": "14dc47734ec6b7", "files": ["map-14dc47734ec6b7-0.bin", "map-14dc47734ec6b7-1.bin", "map-14dc47734ec6b7-2.bin", "map-14dc47734ec6b7-3.bin", "map-14dc47734ec6b7-4.bin", "map-14dc47734ec6b7-5.bin", "map-14dc47734ec6b7-6.bin", "map-14dc47734ec6b7-7.bin", "map-14dc47734ec6b7-8.bin", "map-14dc47734ec6b7-9.bin", "map-14dc47734ec6b7-10.bin"]};
+  const prior=await cache.match('./data.json');
+  const offline=prior?await prior.json():null;
+  let listing=latest;
+  async function download(listing){
   const pieces=[],tasks=listing.files.entries();bar.max=listing.files.length;
   async function load(){for(const [i,path] of tasks){
    const saved=await cache.match(path);let resp=saved||await fetch(path);
@@ -31,6 +35,13 @@ async function openMap(raw){
    bar.value++;msg.textContent='正在打开地图 · '+Math.round(bar.value*100/bar.max)+'%';
   }}
   await Promise.all([load(),load(),load()]);
+  return pieces;
+  }
+  let pieces;
+  try{pieces=await download(latest)}catch(e){
+    if(!offline||offline.id===latest.id)throw e;
+    listing=offline;pieces=await download(offline);
+  }
   const buf=new Uint8Array(await new Blob(pieces).arrayBuffer());
   let payload;try{payload=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12)},key,buf.subarray(12))}
   catch{throw Error('key')}
@@ -38,6 +49,7 @@ async function openMap(raw){
   try{
    for(let i=0;i<pieces.length;i++){const path=listing.files[i];if(!await cache.match(path))await cache.put(path,new Response(pieces[i]))}
    await cache.put('./data.json',new Response(JSON.stringify(listing)));
+   if(offline&&offline.id!==listing.id)for(const f of offline.files)await cache.delete(f);
   }catch{}
   pieces.length=0;
   const html=await new Response(new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
